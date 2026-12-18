@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+
+    # Инфраструктура для интеграционных тестов совпадает с профилем `test`
+    # в docker-compose: PostgreSQL на 5433 и RabbitMQ на 5673 (см. .env.test).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: eventgw
+          POSTGRES_PASSWORD: eventgw_test
+          POSTGRES_DB: eventgw_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U eventgw -d eventgw_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+      rabbitmq:
+        image: rabbitmq:3-management-alpine
+        ports:
+          - 5673:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Integration tests
+        run: npm run test:integration
